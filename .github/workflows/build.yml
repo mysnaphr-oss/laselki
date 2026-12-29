@@ -1,5 +1,7 @@
 name: APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,3 +29,14 @@ jobs:
         working-directory: windows
       - uses: actions/upload-artifact@v4
         with: { name: laselki-windows, path: windows/dist/*.exe }
+  release:
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dl }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dl/laselki-windows/*.exe Laselki.Setup.1.0.0.exe
+          gh release create "v1.0.${{ github.run_number }}" dl/laselki-apk/app-debug.apk Laselki.Setup.1.0.0.exe --repo "${{ github.repository }}" --title "اتصال لاسلكي" --notes "نسخة تجريبية"
