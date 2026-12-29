@@ -9,7 +9,7 @@ app.whenReady().then(() => {
   const html = read("index.html")
     .replace("<head>", () => "<head><script>" + read("bus.js") + "</script>")
     .replace('new BroadcastChannel("ittisal_laselki_v9")', "window.MeshBus")
-    .replace('$("sendBtn").onclick', () => 'window.sendImage=function(u){sendPacket({text:"📷 صورة",audio:u})};$("sendBtn").onclick')
+    .replace('$("sendBtn").onclick', () => `setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);` + 'window.sendImage=function(u){sendPacket({text:"📷 صورة",audio:u})};$("sendBtn").onclick')
     .replace("</body>", () => "<script>" + read("extra.js") + "</script></body>");
   const page = path.join(app.getPath("userData"), "app.html");
   fs.writeFileSync(page, html);

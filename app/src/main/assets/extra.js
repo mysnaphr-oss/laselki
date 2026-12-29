@@ -26,4 +26,33 @@
   ["authInstallBtn", "topInstallBtn", "settingsInstallBtn"].forEach(id => { $(id).onclick = () => Native.shareApp(); });
   const k = document.createElement("button"); k.type = "button"; k.className = "btn btn-soft"; k.textContent = "🔑 تغيير كلمة سر التشفير"; k.onclick = () => Native.changeKey();
   $("pagePrefs").append(k);
+  // القنوات الجديدة تظهر عند الكل
+  const bus = window.MeshBus, KEY = "itt_chs_v9", handler = bus.onmessage;
+  bus.onmessage = (e) => {
+    if (e.data.kind !== "chs") return handler && handler(e);
+    const mine = JSON.parse(localStorage.getItem(KEY) || "null") || [
+      { id: "c1", name: "القناة العامة", freq: "433.500", type: "chat", pin: "" },
+      { id: "c2", name: "فريق الميدان", freq: "433.500", type: "radio", pin: "" },
+      { id: "c3", name: "لاسلكي الطوارئ", freq: "446.006", type: "radio", pin: "" }];
+    const fresh = e.data.list.filter(c => !mine.some(m => m.id === c.id));
+    if (!fresh.length) return;
+    const value = JSON.stringify(mine.concat(fresh));
+    localStorage.setItem(KEY, value);
+    dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: value }));
+  };
+  setInterval(() => {
+    const list = JSON.parse(localStorage.getItem(KEY) || "[]").filter(c => c.id.startsWith("c_"));
+    if (list.length) bus.postMessage({ kind: "chs", list });
+  }, 10000);
+  if (Native.count) {
+    const n = document.createElement("span"); n.className = "badge";
+    document.querySelector(".top-actions").prepend(n);
+    setInterval(() => { const c = Native.count(); n.textContent = "متصل: " + c; n.classList.toggle("out", !c); }, 1500);
+  }
+  if (Native.call) {
+    const c = document.createElement("button"); c.type = "button"; c.className = "btn"; c.textContent = "📞 اتصال"; c.onclick = () => Native.call();
+    document.querySelector(".top-actions").prepend(c);
+    const keep = () => Native.save(JSON.stringify(localStorage));
+    setInterval(keep, 2000); addEventListener("visibilitychange", keep);
+  }
 })();

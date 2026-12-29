@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.net.Uri
 import android.util.Base64
+import android.media.*
 import android.widget.Toast
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothSocket
@@ -55,6 +56,88 @@ class MainActivity : Activity() {
     private val pcs = ConcurrentHashMap<String, BluetoothSocket>()   // أجهزة ويندوز المقترنة
     private val writer = Executors.newSingleThreadExecutor()
     private var pcStarted = false
+    private val names = ConcurrentHashMap<String, String>()
+    private var callWith: String? = null
+    @Volatile private var talking = false
+    private var dialog: AlertDialog? = null
+    private var track: AudioTrack? = null
+    private val player = Executors.newSingleThreadExecutor()
+
+    private fun say(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    private fun myName() = try { JSONObject(JSONObject(load()).getString("itt_session_v9")).getString("name") } catch (e: Exception) { "جهاز" }
+
+    private var warned = false
+    @JavascriptInterface fun count(): Int = peers.size + pcs.size
+    @JavascriptInterface fun load(): String = prefs().getString("backup", "{}")!!
+    @JavascriptInterface fun save(json: String) { prefs().edit().putString("backup", json).apply() }
+
+    private fun signal(id: String, code: Int) { nearby.sendPayload(id, Payload.fromBytes(byteArrayOf(code.toByte()))) }
+    private fun box(title: String, no: String, onNo: () -> Unit, yes: String? = null, onYes: () -> Unit = {}) {
+        dialog?.dismiss()
+        val b = AlertDialog.Builder(this).setTitle(title).setCancelable(false).setNegativeButton(no) { _, _ -> onNo() }
+        if (yes != null) b.setPositiveButton(yes) { _, _ -> onYes() }
+        dialog = b.show()
+    }
+
+    @JavascriptInterface
+    fun call() = runOnUiThread {
+        val ids = peers.toList()
+        if (BluetoothAdapter.getDefaultAdapter()?.isEnabled != true) startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 2)
+        else if (ids.isEmpty()) say("مفيش حد متصل. افتح التطبيق على الموبايل التاني وشغّل البلوتوث والموقع")
+        else AlertDialog.Builder(this).setTitle("اتصل بمين؟")
+            .setItems(ids.map { names[it] ?: "جهاز" }.toTypedArray()) { _, i ->
+                callWith = ids[i]; signal(ids[i], 2)
+                box("بيرن على ${names[ids[i]]}...", "إلغاء", { endCall(true) })
+            }.show()
+    }
+
+    private fun audio(from: String, b: ByteArray) {
+        when (b[0].toInt()) {
+            1 -> if (talking && from == callWith) { val t = track; player.execute { try { t?.write(b, 1, b.size - 1) } catch (e: Exception) {} } }
+            2 -> if (callWith != null) signal(from, 4) else {
+                callWith = from
+                box("📞 مكالمة من ${names[from]}", "رفض", { endCall(true) }, "رد") { signal(from, 3); startTalk(from) }
+            }
+            3 -> if (from == callWith) startTalk(from)
+            4 -> if (from == callWith) endCall(false)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startTalk(id: String) {
+        talking = true
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        am.mode = AudioManager.MODE_IN_COMMUNICATION
+        am.isSpeakerphoneOn = true
+        track = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(8000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setBufferSizeInBytes(8000).build().also { it.play() }
+        box("مكالمة مع ${names[id]}", "إنهاء", { endCall(true) })
+        thread {
+            try {
+                val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 8000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 8000)
+                val buf = ByteArray(1600)
+                rec.startRecording()
+                while (talking) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n > 0) nearby.sendPayload(id, Payload.fromBytes(byteArrayOf(1) + buf.copyOf(n)))
+                }
+                rec.release()
+            } catch (e: Exception) { runOnUiThread { say("الميكروفون مش شغال"); endCall(true) } }
+        }
+    }
+
+    private fun endCall(tell: Boolean) {
+        talking = false
+        val id = callWith ?: return
+        callWith = null
+        if (tell) signal(id, 4)
+        dialog?.dismiss()
+        val t = track; track = null
+        player.execute { t?.release() }
+        (getSystemService(AUDIO_SERVICE) as AudioManager).mode = AudioManager.MODE_NORMAL
+    }
 
     private fun write(s: BluetoothSocket, b: ByteArray) = writer.execute {
         try { s.outputStream.write(b + 10) } catch (e: Exception) { try { s.close() } catch (x: Exception) {} }
@@ -130,11 +213,11 @@ class MainActivity : Activity() {
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/") { path ->
                 if (path != "index.html") null else {
-                    val bus = "<head><script>window.MeshBus={onmessage:null,postMessage:function(d){Native.send(JSON.stringify(d))}};</script>"
+                    val bus = "<head><script>try{var b=JSON.parse(Native.load());for(var k in b)if(localStorage.getItem(k)===null)localStorage.setItem(k,b[k])}catch(e){}</script><script>window.MeshBus={onmessage:null,postMessage:function(d){Native.send(JSON.stringify(d))}};</script>"
                     val html = assets.open(path).bufferedReader().readText()
                         .replaceFirst("<head>", bus)
                         .replace("new BroadcastChannel(\"ittisal_laselki_v9\")", "window.MeshBus")
-                        .replace("\$(\"sendBtn\").onclick", "window.sendImage=function(u){sendPacket({text:'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
+                        .replace("\$(\"sendBtn\").onclick", "setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);window.sendImage=function(u){sendPacket({text:'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
                         .replace("</body>", "<script>" + assets.open("extra.js").bufferedReader().readText() + "</script></body>")
                     WebResourceResponse("text/html", "utf-8", html.byteInputStream())
                 }
@@ -169,24 +252,25 @@ class MainActivity : Activity() {
 
     private fun startMesh() {
         connectPcs()
-        nearby.startAdvertising(me, service, connection, AdvertisingOptions.Builder().setStrategy(strategy).build())
+        nearby.startAdvertising("$me|${myName()}", service, connection, AdvertisingOptions.Builder().setStrategy(strategy).build())
+            .addOnFailureListener { say("البحث مش شغال: شغّل البلوتوث والموقع ووافق على الأذونات") }
         nearby.startDiscovery(service, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
     }
 
     private val discovery = object : EndpointDiscoveryCallback() {
         override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
             // طرف واحد بس هو اللي يطلب الاتصال
-            if (me < info.endpointName) nearby.requestConnection(me, id, connection)
+            if (me < info.endpointName.substringBefore("|")) nearby.requestConnection("$me|${myName()}", id, connection)
         }
         override fun onEndpointLost(id: String) {}
     }
 
     private val connection = object : ConnectionLifecycleCallback() {
-        override fun onConnectionInitiated(id: String, info: ConnectionInfo) { nearby.acceptConnection(id, payloads) }
+        override fun onConnectionInitiated(id: String, info: ConnectionInfo) { names[id] = info.endpointName.substringAfter("|"); nearby.acceptConnection(id, payloads) }
         override fun onConnectionResult(id: String, result: ConnectionResolution) {
-            if (result.status.isSuccess) { peers.add(id); stored.forEach { transmit(it, listOf(id)) } }
+            if (result.status.isSuccess) { peers.add(id); say("اتصلت بـ ${names[id]}"); stored.forEach { transmit(it, listOf(id)) } }
         }
-        override fun onDisconnected(id: String) { peers.remove(id) }
+        override fun onDisconnected(id: String) { peers.remove(id); if (id == callWith) endCall(false) }
     }
 
     // الرسالة الكبيرة (الصوت) بتتقسم أجزاء: المعرف;رقم الجزء;العدد
@@ -204,6 +288,7 @@ class MainActivity : Activity() {
     private val payloads = object : PayloadCallback() {
         override fun onPayloadReceived(from: String, payload: Payload) {
             val b = payload.asBytes() ?: return
+            if (b.isNotEmpty() && b[0].toInt() in 1..4) { audio(from, b); return }
             val cut = b.indexOf('\n'.code.toByte())
             val (id, i, n) = String(b, 0, cut).split(";")
             val list = parts.getOrPut(id) { arrayOfNulls(n.toInt()) }
@@ -220,6 +305,7 @@ class MainActivity : Activity() {
     private fun receive(packet: JSONObject, from: String) {
         if (!seen.add(packet.getString("id"))) return
         val data = open(packet.getString("enc"))      // اللي معندوش كلمة السر بيمرر بس من غير ما يقرا
+        if (data == null && !warned) { warned = true; say("وصلت رسالة بس كلمة سر التشفير مختلفة") }
         if (data != null) web.evaluateJavascript("window.MeshBus.onmessage&&window.MeshBus.onmessage({data:$data})", null)
         val ttl = packet.getInt("ttl") - 1
         if (ttl > 0) forward(packet.put("ttl", ttl), peers - from)   // مرّرها للي بعدك
