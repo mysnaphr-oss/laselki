@@ -7,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: prepare
         run: |
-          node -e "const fs=require('fs');eval(fs.readFileSync('update.html','utf8').split('<script>')[1].split('</script>')[0]);let s=fs.readFileSync('index.html','utf8').split('\r').join('');if(!s.includes('ittisal_laselki'))throw new Error('index.html is not the app file');if(!s.includes('const esc'))s=patch(s).s;fs.writeFileSync(process.argv[1],s)" app/src/main/assets/index.html
+          node -e "const fs=require('fs');eval(fs.readFileSync('update.html','utf8').split('<script>')[1].split('</script>')[0]);const f=['index.html','app/src/main/assets/index.html'].find(x=>fs.existsSync(x));let s=fs.readFileSync(f,'utf8').split('\r').join('');if(!s.includes('ittisal_laselki'))throw new Error('index.html is not the app file');if(!s.includes('const esc'))s=patch(s).s;fs.writeFileSync(process.argv[1],s)" app/src/main/assets/index.html
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
@@ -22,7 +22,7 @@ jobs:
       - name: prepare
         shell: bash
         run: |
-          node -e "const fs=require('fs');eval(fs.readFileSync('update.html','utf8').split('<script>')[1].split('</script>')[0]);let s=fs.readFileSync('index.html','utf8').split('\r').join('');if(!s.includes('ittisal_laselki'))throw new Error('index.html is not the app file');if(!s.includes('const esc'))s=patch(s).s;fs.writeFileSync(process.argv[1],s)" windows/index.html
+          node -e "const fs=require('fs');eval(fs.readFileSync('update.html','utf8').split('<script>')[1].split('</script>')[0]);const f=['index.html','app/src/main/assets/index.html'].find(x=>fs.existsSync(x));let s=fs.readFileSync(f,'utf8').split('\r').join('');if(!s.includes('ittisal_laselki'))throw new Error('index.html is not the app file');if(!s.includes('const esc'))s=patch(s).s;fs.writeFileSync(process.argv[1],s)" windows/index.html
       - run: npm install && npm run dist
         working-directory: windows
       - uses: actions/upload-artifact@v4
