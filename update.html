@@ -1,0 +1,72 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تحديث اتصال لاسلكي</title>
+<body style="font-family:system-ui;background:#0c0e12;color:#f3f4f6;max-width:420px;margin:auto;padding:24px;line-height:1.8">
+<h2>تحديث اتصال لاسلكي</h2><p>اختار ملف التطبيق الأصلي (HTML) وهينزلك index.html بعد التعديل.</p>
+<input type="file" id="f" accept=".html,.htm,.txt"><p>أو الصق الكود هنا:</p><textarea id="t" dir="ltr" rows="8" style="width:100%"></textarea><button id="go" style="padding:10px 18px;background:#eab308;border:0;border-radius:10px;font-weight:700">طبّق التعديلات</button><p id="out" style="white-space:pre-line"></p>
+<script>
+const ICON = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"512\" height=\"512\">\n<rect width=\"512\" height=\"512\" fill=\"#eab308\"/>\n<g fill=\"#111827\"><rect x=\"170\" y=\"62\" width=\"30\" height=\"120\" rx=\"15\"/><rect x=\"136\" y=\"156\" width=\"190\" height=\"300\" rx=\"42\"/></g>\n<rect x=\"166\" y=\"194\" width=\"130\" height=\"78\" rx=\"14\" fill=\"#fef9c3\"/>\n<g stroke=\"#eab308\" stroke-width=\"16\" stroke-linecap=\"round\"><path d=\"M178 312h106M178 350h70M178 388h50\"/></g>\n<g fill=\"none\" stroke=\"#111827\" stroke-width=\"20\" stroke-linecap=\"round\"><path d=\"M236 108a50 50 0 0 1 0 60M270 80a92 92 0 0 1 8 112\"/></g>\n<circle cx=\"346\" cy=\"368\" r=\"88\" fill=\"#16a34a\" stroke=\"#eab308\" stroke-width=\"16\"/>\n<path transform=\"translate(294 316) scale(4.3)\" fill=\"#fff\" d=\"M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z\"/>\n</svg>";
+function patch(s) {
+  const miss = [];
+  const rep = (name, a, b) => { if (!s.includes(a)) miss.push(name); else s = s.split(a).join(b); };
+  const cut = (name, from, to, b) => { const i = s.indexOf(from), j = s.indexOf(to); if (i < 0 || j < i) miss.push(name); else s = s.slice(0, i) + b + s.slice(j); };
+  const uri = "data:image/svg+xml," + encodeURIComponent(ICON);
+
+  rep("الأيقونة", "<title>اتصال لاسلكي</title>", `<title>اتصال لاسلكي</title>\n<meta name="theme-color" content="#eab308" />\n<link rel="icon" href="${uri}" />\n<link rel="apple-touch-icon" href="icon-192.png" />\n<link rel="manifest" href="manifest.webmanifest" />`);
+  let n = 0;
+  s = s.replace(/(<div (?:id="brandLogo" )?class="brand-logo" aria-hidden="true">)\s*<svg[\s\S]*?<\/svg>/g, (_, d) => (n++, `${d}<img src="${uri}" alt="" />`));
+  if (n !== 2) miss.push("اللوجو");
+  rep("ستايل اللوجو", ".brand-logo.out::after", ".brand-logo img { width:100%; height:100%; border-radius:inherit; }\n:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }\n.brand-logo.out::after");
+
+  cut("Service Worker", "// تسجيل Service Worker", "// التحكم الفعلي في الصوت", `if ("serviceWorker" in navigator && window.isSecureContext && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+      const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");\n\n      `);
+  cut("Manifest", "// Manifest للتثبيت", "let deferredInstallPrompt", "");
+
+  for (const v of ["c.name","c.freq","c.id","p.username","p.name","p.gender","d.label","d.addedAt","d.id","m.sender","m.tag"]) rep("حماية " + v, "${" + v + "}", "${esc(" + v + ")}");
+  rep("حماية الرسائل", '${m.text || ""}', "${esc(m.text)}");
+  rep("حماية الصوت", 'src="${m.audio}"', 'src="${esc(m.audio)}"');
+  rep("حماية الحالة", '${p.bio || "متصل"}', '${esc(p.bio || "متصل")}');
+  rep("حماية الحسابات", 'data-u="${u.username}">${u.name} • ${u.username}', 'data-u="${esc(u.username)}">${esc(u.name)} • ${esc(u.username)}');
+
+  rep("الحسابات المحفوظة", "if (u) enterApp(u); };", `if (!u) return;
+    const d = JSON.parse(localStorage.getItem("itt_data_v9_" + u.username) || "{}");
+    if (d.prefs && d.prefs.quickLock) return enterApp(u);
+    $("lUser").value = u.username.replace(DOMAIN, ""); $("lPass").focus(); };`);
+  rep("القناة المقفولة", "let activeCh = channels[0];", "let activeCh = channels.find(c => !c.pin) || defaultChannels[0];");
+  rep("صوت الآيفون", "rec.onstop = () => {", "const r = rec; rec.onstop = () => {");
+  rep("نوع الصوت", 'type: "audio/webm" })', 'type: r.mimeType || "audio/webm" })');
+  rep("نغمة الاختبار", "osc.stop(ctx.currentTime + 0.14);", "osc.stop(ctx.currentTime + 0.14); osc.onended = () => ctx.close();");
+
+  rep("زر الحذف", "</div>${badge}</div>`;", '</div><div style="display:flex;gap:8px;align-items:center">${badge}${c.owner && c.owner === me?.username ? `<button class="btn btn-danger ch-del" data-del="${esc(c.id)}" type="button" aria-label="حذف القناة">🗑</button>` : ""}</div></div>`;');
+  rep("صاحب القناة", 'pin: $("cPin").value.trim() };', 'pin: $("cPin").value.trim(), owner: me.username };');
+  rep("تنفيذ الحذف", '$("searchMobile").oninput = renderChannels;', `["mobileChannelList","desktopChannelList"].forEach(id => $(id).addEventListener("click", (e) => {
+        const b = e.target.closest(".ch-del"); if (!b) return; e.stopPropagation();
+        if (b.textContent !== "تأكيد؟") return (b.textContent = "تأكيد؟");
+        channels = channels.filter(c => c.id !== b.dataset.del); localStorage.setItem("itt_chs_v9", JSON.stringify(channels));
+        if (activeCh.id === b.dataset.del) activeCh = defaultChannels[0];
+        freqFilter = "ALL"; renderChannels();
+      }, true));
+      $("searchMobile").oninput = renderChannels;`);
+  rep("المزامنة", "updateRangeUI(); renderSavedAccounts();", `window.addEventListener("storage", (e) => { if (e.key === "itt_chs_v9" && e.newValue) { channels = JSON.parse(e.newValue); if (me) renderChannels(); } });
+      setInterval(() => {
+        if (!me) return;
+        announcePresence(pttHeld);
+        for (const k in peers) if (Date.now() - peers[k].lastSeen > 12000) { delete peers[k]; if (selectedTargetUser === k) $("clearTargetBtn").click(); }
+        renderPeers();
+      }, 4000);
+      updateRangeUI(); renderSavedAccounts();`);
+  return { s, miss };
+}
+function run(text) {
+  const { s, miss } = patch(text.replace(/\r\n/g, "\n"));
+  const out = document.getElementById("out");
+  if (miss.includes("الأيقونة") || miss.includes("Service Worker")) return (out.textContent = "ده مش الملف الأصلي (أو متعدل قبل كده).");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([s], { type: "text/html" })); a.download = "index.html"; a.textContent = "تنزيل index.html";
+  a.style.color = "#eab308";
+  out.textContent = miss.length ? "تعديلات ما اتطبقتش: " + miss.join("، ") + "\n" : "كل التعديلات اتطبقت ✅\n";
+  out.appendChild(a);
+}
+if (typeof document !== "undefined") {
+  document.getElementById("f").onchange = async (e) => { const file = e.target.files[0]; if (file) run(await file.text()); };
+  document.getElementById("go").onclick = () => run(document.getElementById("t").value);
+}
+</script></body></html>
