@@ -56,3 +56,30 @@
     setInterval(keep, 2000); addEventListener("visibilitychange", keep);
   }
 })();
+
+// شرح أول مرة
+(() => {
+  const steps = [
+    ["📻", "أهلاً بيك في اتصال لاسلكي", "رسايل وصوت وصور بين الأجهزة القريبة من غير إنترنت."],
+    ["📶", "وصّل الأجهزة", "على الموبايل شغّل البلوتوث والموقع ووافق على الأذونات. على الكمبيوتر خلّيكم على نفس الراوتر أو الهوت سبوت."],
+    ["🔑", "نفس كلمة السر", "كل المجموعة تكتب نفس كلمة سر التشفير، وكل واحد يعمل حساب باسم مختلف. في الموبايل استنى لحد ما يظهر «متصل: 1» أو أكتر."],
+    ["💬", "ابعت واتكلم", "ادخل على قناة، واكتب رسالة أو ابعت صورة 📷. للرسالة الصوتية دوس مطولاً على 🎙️ وارفع صباعك تتبعت."],
+    ["📞", "المكالمة المباشرة", "في الأندرويد دوس «اتصال»، اختار الشخص، وهو يدوس «رد». لازم تكونوا قريبين من بعض."]
+  ];
+  function show() {
+    let i = 0;
+    const box = document.createElement("div"); box.className = "modal-backdrop"; box.style.zIndex = 80;
+    const draw = () => {
+      const [icon, title, text] = steps[i], last = i === steps.length - 1;
+      box.innerHTML = `<div class="modal-card"><div style="font-size:52px">${icon}</div><b style="font-size:19px">${title}</b><div style="line-height:1.9">${text}</div><div class="sub">${i + 1} من ${steps.length}</div><button class="btn" type="button">${last ? "جرّب الآن" : "التالي"}</button></div>`;
+      box.querySelector("button").onclick = () => {
+        if (!last) { i++; return draw(); }
+        localStorage.setItem("intro_done", "1"); box.remove();
+      };
+    };
+    draw(); document.body.append(box);
+  }
+  const help = document.createElement("button"); help.type = "button"; help.className = "btn btn-soft"; help.textContent = "❓ شرح التطبيق"; help.onclick = show;
+  document.getElementById("pagePrefs").append(help);
+  if (!localStorage.getItem("intro_done")) show();
+})();
