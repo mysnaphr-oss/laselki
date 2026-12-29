@@ -1,0 +1,8 @@
+{ "name": "laselki", "version": "1.0.0", "description": "اتصال لاسلكي", "author": "laselki", "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --win --publish never" },
+  "dependencies": { "serialport": "^12.0.0" },
+  "devDependencies": { "electron": "^33.0.0", "electron-builder": "^25.1.8" },
+  "build": { "npmRebuild": false, "appId": "com.laselki.desktop", "productName": "Laselki",
+    "files": ["main.js", "preload.js", "bus.js", "extra.js", "index.html", "icon.ico"],
+    "win": { "target": "nsis", "icon": "icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true } } }
