@@ -108,7 +108,7 @@ class MainActivity : Activity() {
         talking = true
         val am = getSystemService(AUDIO_SERVICE) as AudioManager
         am.mode = AudioManager.MODE_IN_COMMUNICATION
-        am.isSpeakerphoneOn = true
+        am.isSpeakerphoneOn = false
         track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(8000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -118,6 +118,7 @@ class MainActivity : Activity() {
             try {
                 val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 8000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 8000)
                 val buf = ByteArray(1600)
+                android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.enabled = true
                 rec.startRecording()
                 while (talking) {
                     val n = rec.read(buf, 0, buf.size)
@@ -217,7 +218,7 @@ class MainActivity : Activity() {
                     val html = assets.open(path).bufferedReader().readText()
                         .replaceFirst("<head>", bus)
                         .replace("new BroadcastChannel(\"ittisal_laselki_v9\")", "window.MeshBus")
-                        .replace("\$(\"sendBtn\").onclick", "setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);window.sendImage=function(u){sendPacket({text:'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
+                        .replace("\$(\"sendBtn\").onclick", "setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);window.sendImage=function(u){sendPacket({text:u.indexOf('data:audio')===0?'🎙️ رسالة صوتية':'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
                         .replace("</body>", "<script>" + assets.open("extra.js").bufferedReader().readText() + "</script></body>")
                     WebResourceResponse("text/html", "utf-8", html.byteInputStream())
                 }
@@ -241,6 +242,17 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
+        if (r.any { it != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            AlertDialog.Builder(this).setTitle("لازم توافق على كل الأذونات")
+                .setMessage("من غيرها البلوتوث والميكروفون مش هيشتغلوا. افتح الأذونات واسمح بالكل، وبعدين افتح التطبيق تاني.")
+                .setPositiveButton("فتح الأذونات") { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))); finish()
+                }.show()
+            return
+        }
+        val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
+        if (!lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) && !lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER))
+            say("شغّل الموقع (GPS) علشان الأجهزة تلاقي بعضها")
         startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 2)
     }
 
@@ -324,7 +336,7 @@ class MainActivity : Activity() {
     fun send(json: String) = runOnUiThread {
         if (key == null) return@runOnUiThread
         val packet = JSONObject().put("id", UUID.randomUUID().toString()).put("ttl", 7)
-            .put("kind", JSONObject(json).optString("kind")).put("enc", seal(json))
+            .put("kind", if (json.contains("data:audio")) "voice" else JSONObject(json).optString("kind")).put("enc", seal(json))
         seen.add(packet.getString("id"))
         forward(packet, peers)
     }
