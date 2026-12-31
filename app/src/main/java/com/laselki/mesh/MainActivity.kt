@@ -190,6 +190,24 @@ class MainActivity : Activity() {
     } catch (e: Exception) { null }
 
     @JavascriptInterface
+    fun download(data: String, name: String) = runOnUiThread {
+        try {
+            val bytes = Base64.decode(data.substringAfter("base64,"), Base64.DEFAULT)
+            val mime = data.substringAfter("data:").substringBefore(";")
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = android.content.ContentValues().apply { put("_display_name", name); put("mime_type", mime) }
+                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+                contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                say("اتحفظ في التنزيلات")
+            } else {
+                val f = File(cacheDir, name).apply { writeBytes(bytes) }
+                val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "حفظ"))
+            }
+        } catch (e: Exception) { say("مقدرتش أحفظ الملف") }
+    }
+
+    @JavascriptInterface
     fun changeKey() = runOnUiThread { askKey {} }
 
     @JavascriptInterface
@@ -218,7 +236,7 @@ class MainActivity : Activity() {
                     val html = assets.open(path).bufferedReader().readText()
                         .replaceFirst("<head>", bus)
                         .replace("new BroadcastChannel(\"ittisal_laselki_v9\")", "window.MeshBus")
-                        .replace("\$(\"sendBtn\").onclick", "setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);window.sendImage=function(u){sendPacket({text:u.indexOf('data:audio')===0?'🎙️ رسالة صوتية':'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
+                        .replace("\$(\"sendBtn\").onclick", "setInterval(function(){var c=0;for(var k in uData.msgs){var n=uData.msgs[k].filter(function(m){return !(String(m.audio).indexOf('data:image')===0&&Date.now()-Number(String(m.id).split('_')[1])>7200000)});if(n.length!==uData.msgs[k].length){uData.msgs[k]=n;c=1}}if(c&&me){saveUserData(uData);renderMsgs()}},30000);window.appEval=function(c){return eval(c)};window.sendImage=function(u){sendPacket({text:u.indexOf('data:audio')===0?'🎙️ رسالة صوتية':'📷 صورة',audio:u})};\$(\"sendBtn\").onclick")
                         .replace("</body>", "<script>" + assets.open("extra.js").bufferedReader().readText() + "</script></body>")
                     WebResourceResponse("text/html", "utf-8", html.byteInputStream())
                 }
@@ -325,7 +343,9 @@ class MainActivity : Activity() {
 
     private fun forward(packet: JSONObject, to: Collection<String>) {
         val bytes = packet.toString().toByteArray()
-        if (packet.optString("kind") == "msg") {
+        // المسح: نشيل الرسالة نفسها من المخزن المؤقت
+        if (packet.optString("kind") == "del") stored.removeAll { String(it).contains("\"mid\":\"${packet.optString("mid")}\"") }
+        if (packet.optString("kind") == "msg" || packet.optString("kind") == "del") {
             stored.addLast(bytes); if (stored.size > 30) stored.removeFirst()
         }
         transmit(bytes, to)
@@ -336,7 +356,7 @@ class MainActivity : Activity() {
     fun send(json: String) = runOnUiThread {
         if (key == null) return@runOnUiThread
         val packet = JSONObject().put("id", UUID.randomUUID().toString()).put("ttl", 7)
-            .put("kind", if (json.contains("data:audio")) "voice" else JSONObject(json).optString("kind")).put("enc", seal(json))
+            .put("kind", if (json.contains("data:audio")) "voice" else JSONObject(json).optString("kind")).put("enc", seal(json)).put("mid", JSONObject(json).optJSONObject("packet")?.optString("id") ?: JSONObject(json).optString("id"))
         seen.add(packet.getString("id"))
         forward(packet, peers)
     }
