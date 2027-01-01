@@ -15,7 +15,7 @@
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(d))));
     const all = new Uint8Array(12 + c.length); all.set(iv); all.set(c, 12);
-    Net.send(JSON.stringify({ id: crypto.randomUUID(), ttl: 7, kind: d.kind, enc: b64(all) }));
+    Net.send(JSON.stringify({ id: crypto.randomUUID(), ttl: d.kind === "live" ? 5 : 50, kind: d.kind, enc: b64(all) }));
   } };
   Net.on(async (s) => {
     if (!key) return;

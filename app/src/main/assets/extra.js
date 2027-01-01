@@ -113,7 +113,7 @@
 // محادثة اللاسلكي المنفصلة + علامات الصح + المسح
 (() => {
   if (!window.appEval) return;
-  const app = window.appEval(`({ data: () => uData, me: () => me, ch: () => activeCh, save: () => saveUserData(uData),
+  const app = window.appEval(`({ data: () => uData, me: () => me, ch: () => activeCh, target: () => selectedTargetUser, save: () => saveUserData(uData),
     setRender: (f) => { renderMsgs = f; },
     send: (u, text, chId) => { const p = activeCh; if (chId) activeCh = { id: chId }; sendPacket({ text, audio: u }); activeCh = p; renderMsgs(); },
     onSend: (f) => { const n = sendPacket; sendPacket = function (a, b) { n(b ? a : f(a), b); }; },
@@ -130,11 +130,15 @@
   const nick = (u) => "\u2066@" + String(u || "").split("@")[0] + "\u2069";
   const parse = (t) => { const x = String(t || "").split("\u0002"); if (x.length === 3) try { return { q: JSON.parse(x[1]), body: x[2] }; } catch {} return { q: null, body: t || "" }; };
   let reply = null;
-  const quote = (q) => { const d = el("div", "border-inline-start:4px solid #ec4899;background:rgba(127,127,127,.15);border-radius:8px;padding:5px 9px;margin:4px 0;flex:1;min-width:0"); d.className = "quote"; d.append(el("div", "color:#ec4899;font-weight:700;font-size:12px", q.n), el("div", "font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis", q.t)); return d; };
+  const quote = (q) => {
+    const d = el("div", "border-inline-start:4px solid #53bdeb;background:rgba(0,0,0,.22);border-radius:8px;padding:6px 10px;margin:4px 0;flex:1;min-width:190px"); d.className = "quote";
+    const top = el("div", "display:flex;justify-content:space-between;gap:14px;font-size:12px"); top.append(el("b", "color:#53bdeb", q.s || q.n), el("span", "color:var(--muted)", q.n));
+    d.append(top, el("div", "font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px", q.t)); return d;
+  };
   const replyBar = el("div", "display:none;gap:8px;align-items:center;padding:6px 12px;background:var(--surface)"); replyBar.id = "replyBar";
   const cancelReply = () => { reply = null; replyBar.style.display = "none"; };
   function startReply(chId, m) {
-    reply = { chId, n: nick(m.senderUser), t: parse(m.text).body.slice(0, 80) };
+    reply = { chId, n: nick(m.senderUser), s: m.sender, t: parse(m.text).body.slice(0, 80) };
     const x = el("button", "border:0;background:none;color:var(--text);font-size:20px;cursor:pointer", "✕", cancelReply); x.type = "button";
     replyBar.textContent = ""; replyBar.append(quote(reply), x); replyBar.style.display = "flex";
     const anchor = chId === "ptt" ? log : document.querySelector("#pageRoom .composer");
@@ -143,11 +147,12 @@
   }
   app.onSend((payload) => {
     if (!reply || reply.chId !== app.ch().id) return payload;
-    const q = JSON.stringify({ n: reply.n, t: reply.t });
+    const q = JSON.stringify({ n: reply.n, s: reply.s, t: reply.t });
     cancelReply();
     return { ...payload, text: "\u0002" + q + "\u0002" + (payload.text || "") };
   });
-  function setReact(chId, id, by, emoji) {
+  function setReact(chId, id, by, emoji, name) {
+    const who = list(chId).find(x => x.id === id); if (who && name) who.names = { ...who.names, [by]: name };
     const m = list(chId).find(x => x.id === id); if (!m) return;
     m.reacts = m.reacts || {}; if (emoji) m.reacts[by] = emoji; else delete m.reacts[by];
     app.save(); render();
@@ -195,7 +200,7 @@
   const panel = (css) => el("div", "background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);" + css);
   function toggle(chId, m, x) {
     const by = app.me().username, next = (m.reacts || {})[by] === x ? "" : x;
-    closePop(); if (next) localStorage.setItem("recent_emoji", JSON.stringify([next, ...JSON.parse(localStorage.getItem("recent_emoji") || "[]").filter(e => e !== next)].slice(0, 16))); bus.postMessage({ kind: "react", id: m.id, chId, by, emoji: next }); setReact(chId, m.id, by, next);
+    closePop(); if (next) localStorage.setItem("recent_emoji", JSON.stringify([next, ...JSON.parse(localStorage.getItem("recent_emoji") || "[]").filter(e => e !== next)].slice(0, 16))); const name = app.me().name; bus.postMessage({ kind: "react", id: m.id, chId, by, emoji: next, name }); setReact(chId, m.id, by, next, name);
   }
   const CATS = [
     ["😀", "وشوش وناس", [[0x1F600, 0x1F64F], [0x1F910, 0x1F92F], [0x1F970, 0x1F97A], [0x1F9D0, 0x1F9DF], [0x1F440, 0x1F487], [0x1F90C, 0x1F90F], [0x1F493, 0x1F49F]]],
@@ -247,6 +252,25 @@
     more.type = "button"; more.className = "emo"; bar.append(more);
     return bar;
   }
+  function reactors(chId, m, anchor, only) {
+    popup(anchor, (box) => {
+      const wrap = panel("width:340px;max-width:calc(100vw - 16px);max-height:60vh;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:6px;overflow-y:auto"); wrap.className = "reactors";
+      const all = Object.entries(m.reacts || {}), tabs = el("div", "display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:8px");
+      const tab = (text, value, fn) => { const b = el("button", "border:1px solid var(--border);border-radius:999px;padding:4px 12px;cursor:pointer;color:var(--text);background:" + (value === only ? "var(--surface-2)" : "none"), text, fn); b.type = "button"; tabs.append(b); };
+      tab("＋", "+", () => picker(chId, m, anchor));
+      tab("الكل " + all.length, undefined, () => reactors(chId, m, anchor));
+      [...new Set(all.map(([, x]) => x))].forEach(x => tab(x + " " + all.filter(([, y]) => y === x).length, x, () => reactors(chId, m, anchor, x)));
+      wrap.append(el("b", "color:var(--muted)", all.length + " تفاعل"), tabs);
+      all.filter(([, x]) => !only || x === only).forEach(([user, x]) => {
+        const mine = user === app.me().username, name = (m.names || {})[user] || (user === m.senderUser ? m.sender : user.split("@")[0]);
+        const row = el("div", "display:flex;align-items:center;gap:10px;padding:6px 2px" + (mine ? ";cursor:pointer" : ""), "", mine ? () => toggle(chId, m, x) : null); row.className = "who";
+        const avatar = el("div", "width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:800;flex-shrink:0", [...name][0].toUpperCase());
+        const info = el("div", "flex:1;min-width:0"); info.append(el("div", "font-weight:700", mine ? name + " (أنت)" : name), el("div", "font-size:12px;color:var(--muted)", nick(user) + (mine ? " • دوس للمسح" : "")));
+        row.append(avatar, info, el("span", "font-size:24px", x)); wrap.append(row);
+      });
+      box.append(wrap);
+    });
+  }
   function menu(chId, m, anchor) {
     popup(anchor, (box) => {
       const card = panel("border-radius:16px;padding:6px;min-width:210px");
@@ -273,15 +297,15 @@
       if (body) bubble.append(el("div", "", body));
       if (String(m.audio).startsWith("data:image/")) { const i = el("img", "max-width:100%;border-radius:10px;display:block"); i.src = m.audio; bubble.append(i); }
       else if (m.audio) { const a = el("audio", "max-width:100%"); a.controls = true; a.setAttribute("controlsList", "nodownload noplaybackrate noremoteplayback"); a.src = m.audio; a.muted = !!app.data().prefs.mute; bubble.append(a); }
-      const reacts = Object.values(m.reacts || {});
-      if (reacts.length) { const r = el("span", "display:inline-block;background:var(--surface-2);border-radius:999px;padding:1px 8px;margin-top:4px", [...new Set(reacts)].join("") + (reacts.length > 1 ? " " + reacts.length : "")); r.className = "reacts"; bubble.append(r); }
+      const reacts = Object.values(m.reacts || {}); let pill = null;
+      if (reacts.length) { const r = el("button", "display:flex;width:fit-content;gap:3px;align-items:center;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:2px 9px;font-size:14px;cursor:pointer;margin:-9px 10px 0;position:relative;z-index:1;box-shadow:0 2px 6px rgba(0,0,0,.2)", [...new Set(reacts)].join("") + " " + reacts.length, () => reactors(chId, m, r)); r.type = "button"; r.className = "reacts"; pill = r; }
       if (m.mine) {
         const waiting = String(m.tag).startsWith("معلّق");
         const t = el("div", "text-align:end;font-size:13px;direction:ltr;color:" + (m.seen ? "#3b82f6" : "var(--muted)"), waiting ? "🕓" : (m.seen || m.got ? "✓✓" : "✓")); t.className = "ticks";
         bubble.append(t);
       }
       const smile = iconButton("smile", "smile", "width:30px;height:30px;border-radius:50%;background:var(--surface-2);color:var(--muted);flex-shrink:0", (b) => popup(b, (x) => x.append(reactBar(chId, m, b))));
-      line.append(...(m.mine ? [smile, bubble] : [bubble, smile])); row.append(line); box.append(row);
+      line.append(...(m.mine ? [smile, bubble] : [bubble, smile])); row.append(line); if (pill) row.append(pill); box.append(row);
     });
     box.scrollTop = box.scrollHeight;
   }
@@ -308,7 +332,8 @@
       if (list(d.chId).some(m => m.id === d.id && m.senderUser === d.by)) remove(d.chId, d.id);
       return;
     }
-    if (d.kind === "react") return setReact(d.chId, d.id, d.by, d.emoji);
+    if (d.kind === "live") return hear(d);
+    if (d.kind === "react") return setReact(d.chId, d.id, d.by, d.emoji, d.name);
     handler(e);
     if (d.kind === "msg") render();
   };
@@ -328,36 +353,115 @@
     if (changed) app.save();
   }, 1500);
 
-  // الزرار الكبير: دوس مطوّل تتكلم، ارفع صباعك يتبعت
+  // لاسلكي مباشر: الصوت بيتبث وانت بتتكلم، ومفيش أي حاجة بتتحفظ
+  log.style.display = "none"; delete app.data().msgs.ptt;
   const old = $("pttBigBtn"), big = old.cloneNode(true); old.replaceWith(big); big.onclick = null;
-  big.textContent = "دوس واتكلم"; $("pttStatus").textContent = "دوس مطوّل وارفع صباعك للإرسال";
-  let held = false, rec = null, busy = false;
+  const READY = "دوس مطوّل واتكلم. يسمعك اللي فاتح الصفحة دي بس";
+  big.textContent = "دوس واتكلم"; $("pttStatus").textContent = READY;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  let ctx = null, held = false, mic = null, proc = null, playAt = 0, quiet = null;
+  const audio = () => { if (!ctx) ctx = new Ctx(); if (ctx.state === "suspended") ctx.resume(); return ctx; };
+  addEventListener("pointerdown", audio, true);
   const idle = () => { big.classList.remove("live"); big.textContent = "دوس واتكلم"; };
+  // ضغط الصوت: عينة = بايت واحد (μ-law) على 8kHz
+  const enc = (v) => { const x = Math.max(-1, Math.min(1, v)); return Math.round((Math.sign(x) * Math.log1p(255 * Math.abs(x)) / Math.log(256) + 1) * 127.5); };
+  const dec = (b) => { const y = b / 127.5 - 1; return Math.sign(y) * (Math.pow(256, Math.abs(y)) - 1) / 255; };
   big.oncontextmenu = (e) => e.preventDefault();
   big.onpointerdown = async (e) => {
-    e.preventDefault(); if (held || busy) return;
-    held = true; busy = true; big.setPointerCapture?.(e.pointerId); big.classList.add("live"); big.textContent = "اتكلم...";
+    e.preventDefault(); if (held || mic) return;
+    held = true; big.setPointerCapture?.(e.pointerId); big.classList.add("live"); big.textContent = "اتكلم...";
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!held) { stream.getTracks().forEach(t => t.stop()); busy = false; return; }
-      const chunks = [], started = Date.now();
-      rec = new MediaRecorder(stream, { audioBitsPerSecond: 16000 });
-      rec.ondataavailable = (ev) => chunks.push(ev.data);
-      const type = rec.mimeType;
-      rec.onstop = () => {
-        stream.getTracks().forEach(t => t.stop()); busy = false;
-        if (Date.now() - started < 400) return;
-        const r = new FileReader(); r.onload = () => app.send(r.result, "🎙️ رسالة صوتية", "ptt");
-        r.readAsDataURL(new Blob(chunks, { type: type || "audio/webm" }));
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (!held) return stream.getTracks().forEach(t => t.stop());
+      const c = audio(); mic = stream;
+      const src = c.createMediaStreamSource(stream); proc = c.createScriptProcessor(2048, 1, 1);
+      let pending = [];
+      proc.onaudioprocess = (ev) => {
+        const input = ev.inputBuffer.getChannelData(0), step = c.sampleRate / 8000;
+        for (let i = 0; i < input.length; i += step) pending.push(enc(input[Math.floor(i)]));
+        if (pending.length >= 1600) { bus.postMessage({ kind: "live", from: app.me().name, to: app.target(), data: btoa(String.fromCharCode(...pending)) }); pending = []; }
       };
-      rec.start(); setTimeout(() => { if (held) release(); }, 60000);
-    } catch { held = false; busy = false; idle(); alert("لازم تسمح للتطبيق بالميكروفون"); }
+      src.connect(proc); proc.connect(c.destination);
+    } catch { held = false; idle(); alert("لازم تسمح للتطبيق بالميكروفون"); }
   };
-  function release() { if (!held) return; held = false; idle(); if (rec && rec.state !== "inactive") rec.stop(); rec = null; }
+  function release() {
+    if (!held) return; held = false; idle();
+    if (proc) { proc.disconnect(); proc.onaudioprocess = null; proc = null; }
+    if (mic) { mic.getTracks().forEach(t => t.stop()); mic = null; }
+  }
   big.onpointerup = big.onpointercancel = release;
+  addEventListener("blur", release);
+  function hear(d) {
+    const me = app.me();
+    const here = !$("pagePtt").classList.contains("hidden") && document.visibilityState === "visible";
+    if (!me || !here || held || app.data().prefs.mute || (d.to && d.to !== me.username)) return;
+    const c = audio(), bytes = atob(d.data), buf = c.createBuffer(1, bytes.length, 8000), out = buf.getChannelData(0);
+    for (let i = 0; i < bytes.length; i++) out[i] = dec(bytes.charCodeAt(i));
+    const node = c.createBufferSource(); node.buffer = buf; node.connect(c.destination);
+    playAt = Math.max(playAt, c.currentTime + 0.15);
+    if (playAt > c.currentTime + 1.5) playAt = c.currentTime + 0.15;
+    node.start(playAt); playAt += buf.duration; window.__heard = (window.__heard || 0) + 1;
+    $("pttStatus").textContent = "🔊 " + d.from + " بيتكلم";
+    clearTimeout(quiet); quiet = setTimeout(() => { $("pttStatus").textContent = READY; }, 900);
+  }
 
   // مفيش زرار تنزيل فوق ولا في الإعدادات
   $("topInstallBtn")?.remove();
   $("settingsInstallBtn")?.closest(".row-between")?.remove();
   render();
+})();
+
+// الحساب: اسم بس فوق، كلمة سر 8، تغييرها بالقديمة، ومنع تكرار الاسم واليوزر
+(() => {
+  if (!window.appEval) return;
+  const A = window.appEval(`({ me: () => me, users: () => getUsers(),
+    onSync: (f) => { const s = syncAccountUI; syncAccountUI = () => { s(); f(); }; },
+    setPass: (p) => { me.password = p; saveUsers(getUsers().map(x => x.username === me.username ? me : x)); localStorage.setItem(SESSION_KEY, JSON.stringify(me)); } })`);
+  const $ = (id) => document.getElementById(id);
+  const css = document.createElement("style"); css.textContent = 'html[data-theme="dark"]{color-scheme:dark}'; document.head.append(css);
+  const header = () => { if (A.me()) $("meSub").textContent = A.me().name; };
+  A.onSync(header); header();
+  // الأسامي اللي شفناها على الشبكة
+  const known = () => JSON.parse(localStorage.getItem("known_users") || "{}");
+  const bus = window.MeshBus, handler = bus.onmessage;
+  bus.onmessage = (e) => {
+    const d = e.data;
+    if (d.kind === "presence") { const k = known(); if (k[d.username] !== d.name) { k[d.username] = d.name; localStorage.setItem("known_users", JSON.stringify(k)); } }
+    return handler && handler(e);
+  };
+  const clean = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const nameTaken = (name, mine) => A.users().some(u => u.username !== mine && clean(u.name) === clean(name)) || Object.entries(known()).some(([u, n]) => u !== mine && clean(n) === clean(name));
+  const userTaken = (raw) => { const h = clean(raw).replace(/@.*$/, "") + "@wireless.com"; return A.users().some(u => u.username === h) || h in known(); };
+  $("sPass").minLength = 8;
+  document.querySelector("#fbStep4 .fb-desc").textContent = "اختار كلمة مرور قوية، 8 حروف أو أرقام على الأقل.";
+  const next = $("fbNextBtn").onclick, fail = (t) => { $("fbErr").textContent = t; };
+  const at = (n) => !$("fbStep" + n).classList.contains("hidden");
+  $("fbNextBtn").onclick = () => {
+    if (at(1) && nameTaken($("sName").value)) return fail("الاسم ده مستخدم من قبل.");
+    if (at(2)) {
+      const v = $("sUser").value.trim().replace(/@.*$/, "");
+      if (!/^[A-Za-z0-9._-]{3,}$/.test(v)) return fail("اكتب اليوزر بحروف إنجليزي أو أرقام (3 على الأقل).");
+      if (userTaken(v)) return fail("اليوزر ده مستخدم من قبل.");
+    }
+    if (at(4) && $("sPass").value.length < 8) return fail("كلمة المرور 8 على الأقل.");
+    return next();
+  };
+  const saveProfile = $("saveProfileBtn").onclick;
+  $("saveProfileBtn").onclick = () => {
+    if (A.me() && nameTaken($("profNameInp").value, A.me().username)) { $("profileSavedMsg").textContent = "الاسم ده مستخدم من قبل."; return; }
+    saveProfile(); header();
+  };
+  $("openChangePassBtn").onclick = () => {
+    $("secTitle").textContent = "تغيير كلمة مرورك";
+    $("secBody").innerHTML = '<input id="oldPassInp" type="password" placeholder="كلمة المرور القديمة" autocomplete="current-password"><input id="newPassInp" type="password" placeholder="كلمة المرور الجديدة (8 على الأقل)" autocomplete="new-password"><input id="confirmPassInp" type="password" placeholder="تأكيد كلمة المرور الجديدة" autocomplete="new-password"><button id="saveNewPassBtn" class="btn" type="button">حفظ كلمة المرور</button><div id="secMsg" class="sub"></div>';
+    $("securityModal").classList.remove("hidden");
+    $("saveNewPassBtn").onclick = () => {
+      const msg = (t) => { $("secMsg").textContent = t; }, np = $("newPassInp").value;
+      if ($("oldPassInp").value !== A.me().password) return msg("كلمة المرور القديمة غلط.");
+      if (np.length < 8) return msg("الجديدة لازم 8 على الأقل.");
+      if (np !== $("confirmPassInp").value) return msg("التأكيد مش زي الجديدة.");
+      A.setPass(np); msg("تم تغيير كلمة المرور ✅");
+      ["oldPassInp", "newPassInp", "confirmPassInp"].forEach(i => { $(i).value = ""; });
+    };
+  };
 })();

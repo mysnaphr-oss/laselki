@@ -355,7 +355,7 @@ class MainActivity : Activity() {
     @JavascriptInterface
     fun send(json: String) = runOnUiThread {
         if (key == null) return@runOnUiThread
-        val packet = JSONObject().put("id", UUID.randomUUID().toString()).put("ttl", 7)
+        val packet = JSONObject().put("id", UUID.randomUUID().toString()).put("ttl", if (JSONObject(json).optString("kind") == "live") 5 else 50)
             .put("kind", if (json.contains("data:audio")) "voice" else JSONObject(json).optString("kind")).put("enc", seal(json)).put("mid", JSONObject(json).optJSONObject("packet")?.optString("id") ?: JSONObject(json).optString("id"))
         seen.add(packet.getString("id"))
         forward(packet, peers)
